@@ -8,9 +8,9 @@ set -euo pipefail
 # restored models contain real files (works with HF cache snapshot dirs).
 # Empty directories are not archived (file list is built from regular files).
 #
-# Originals are NOT deleted unless --delete is given. --delete requires
-# -i <identity> so every batch is decrypted and verified before its source
-# files are removed, and refuses targets containing symlinks.
+# Originals are deleted after each batch is archived and source contents are
+# rechecked. Pass -i <identity> to additionally decrypt and verify each batch
+# before deletion. The default delete behavior refuses targets containing symlinks.
 
 PUBKEY='age1pq14r5vl5a30z29kqmqku5p35ves7a4pr6ytukq522hhqnuv9xthgwpt4xvy200v8ls7z89gj4car68n5tuk45qvphpfvrp5qzepstu0upcddkeng7hsnzjyx4vuetm7pejznspd9f8wr9a7z7sq3u56xvr80qy5k780wexga7x9zcsv0vztegh3ynacp4gh449hs5jaufq3du6cy0suukp054hk5gpaye50zp3y3ne7tqhlunh9l2zggw3y6nnx79zf2xt4trw977petuh8njwj3dh9qmtwkr58d2v8n5u2tns2h9czenzjqx94jt669gvxf8gch0gedfxvz7zhqrv5arj4wh0snlnjnp66adq3seej5zekccr3855fwz32gf4e3t8p3992vharwyfdzh03sg8f4k2auyv9lsasadnkzmde34fhwagwzfh4ssl8yplufjxxa9ptmrxmyfkgkypklejdj0kgnpqt4ghq0695mehg65ypt8dw7mual6rku6nfw2p92nmzzj342d49ac539myyjuk5zs0egw0wczq26q9aw6rykg2n29emzhkq76t9reh0sy48dqevqmysjh6nwwtt3u85fc6qz5urwyf4x884qz9e6upsxtv9gwnzhw0qj3p5hpe7g2vyeekseavpf9rtqnh0xpcqhvv9qg4j56zn25f56wggmpaak4ceyc2n4ncw99dp92neqxzeyx2s0ltg4u7k308a9yy7vj8ead40gg5yu7gyztays7nsfmljpdpqf4yfgkk25ps5ys6dep0a7v48emkvwkpt8au70zqyrrlrra637s4kwuvg7c6a8zqqx2upvnrwzs5v95sc0jek8z3pja6vd7y57d8ckljz42mw8rvqfn4grdsqxuyvzakj94npwgfvfz59jryq70ed70wkzpt33fp0y4c6mz5lmc6kh7kkwp3ksnxzumf07a4s48h3cw6vcnnlvgzjxmwjxpx4709pd4fvuqkax0zc6dy07vga0lm257l8xv0v6ljf7ktezkvd5npgu3ldvc9pqu297trukgk9zhe4r8yzqrd27ma8vr5y65jljcksa5nz3a54ghkhwt8jz4r4988cv53xxf4edtn3xgqqmu44qrhkeevykpa9q7ypfsd6pkfctp2krc6j7x4rysv38zdku4veqshgk5j5knprxgm9a6kgq6rqryt3kfkvhacw0prcffph8nvv23rge08np2amg3k5ct0cx2p9nrrthd6xryy6zlwpa5wfcnsemcjpdm3tj6aktpgy2svjr4yq4ekt6h5v575ls50qdw2ty463euq59x0cj6snplfw355dnzyvrgk5f78stetwek90w3qel3j0acze399frcds5ajmpxtljp4kgsf0f3z48f5wkt9ts4rad3nlkeky2q6s97dgpcfyfgllcqzt2urqneck6dyvf3smf7ymxun7s9xja8wyr9cn9wcwxa2mgm855vy4qz8n3hpzrxtgvsrysa27f8nkvakssdt5cuwwlq2gx446tmssnj4dxs5vwj3wj4sk26nteyk0357n30jzadhr5q8zjcevlercnekk4zakwv9lw4kees5ln6xwuu9wtsy4dxkuen6hw9rvvaxkldes2hsjuvhcqn8yw4s3rfnr9tpqt3yz20dg2j60up9x08vz8vxzjq0ueyldcp5yxezjxr89p6yrvzujves6h93xtryur7skrkzdtezef9d39tmg8rnwqe5q8cdnw7as3k8pqry8d3yrgqvvagk9zsrdx94kxp4dx5h38m3zv09gkeksg8qxyxwswqx6jj99w69clgd8qkwkqjw5qnxt48gfxuts0e9rtpzs8mx7pvkg3tyjdetnsup0ryjpprq8pplyg976f3hsfja0mtxm6s86yrxtu72pyue5mfcjajq8dmmvqxjlxk5'
 
@@ -27,8 +27,8 @@ Options:
   -r, --recipient KEY   age recipient or SSH public key (default: baked-in PUBKEY)
   -i, --identity FILE   rage identity (private key) used to verify each batch
   -o, --out-dir DIR     empty output directory (default: ./<name>_packed_<UTC timestamp>)
-      --delete          delete source files after each batch is verified
-                        (requires -i; refuses target containing symlinks)
+      --delete          delete source files after each batch is archived
+                        (default; refuses target containing symlinks)
   -n, --dry-run         plan batches and print sizes, write nothing
   -h, --help            show this help
 
@@ -56,7 +56,7 @@ human_bytes() {
 RECIPIENT="$PUBKEY"
 IDENTITY=""
 OUT_DIR=""
-DELETE=0
+DELETE=1
 DRY_RUN=0
 
 while (( $# > 0 )); do
@@ -140,9 +140,6 @@ PARENT="$(dirname "$TARGET_ABS")"
 [[ "$TARGET_ABS" != "/" ]] || die "refusing to pack /"
 [[ "$TARGET_ABS" != "$HOME" ]] || die "refusing to pack \$HOME"
 
-if (( DELETE )) && [[ -z "$IDENTITY" ]]; then
-  die "--delete requires -i <identity> so archives can be verified before removing originals"
-fi
 if [[ -n "$IDENTITY" && ( ! -f "$IDENTITY" || ! -r "$IDENTITY" ) ]]; then
   die "identity file not readable: $IDENTITY"
 fi
@@ -402,7 +399,7 @@ if [[ "$SKIP_SPACE_CHECK" != "1" ]]; then
   if (( AVAIL_KIB < NEEDED_KIB )); then
     echo "❌ Not enough free space on $OUT_DIR_ABS" >&2
     echo "   need ~$(human_bytes $((NEEDED_KIB * 1024))) (with slack), available $(human_bytes $((AVAIL_KIB * 1024)))" >&2
-    echo "   hint: use --delete with -i to remove each batch after verification, or set SKIP_SPACE_CHECK=1" >&2
+    echo "   hint: use -i to decrypt and verify each batch before removal, or set SKIP_SPACE_CHECK=1" >&2
     exit 1
   fi
 fi
@@ -453,7 +450,7 @@ echo "Total:     $(human_bytes "$TOTAL_BYTES") ($TOTAL_BYTES bytes)"
 echo "Batches:   $BATCH_COUNT (limit ${BATCH_LIMIT_GB} GiB)"
 echo "Split:     $SPLIT_SIZE"
 echo "Delete:    $([[ "$DELETE" == "1" ]] && echo yes || echo no)"
-echo "Verify:    ${IDENTITY:-skipped (pass -i <identity> to verify)}"
+echo "Verify:    ${IDENTITY:-source hash recheck only (pass -i <identity> for decrypt verification)}"
 echo "=============================="
 
 for ((i = 1; i <= BATCH_COUNT; i++)); do
